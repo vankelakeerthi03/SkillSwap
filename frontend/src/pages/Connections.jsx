@@ -1,0 +1,247 @@
+import { motion } from 'framer-motion'
+import { BadgeCheck, Check, Clock, UserCheck, Users, X } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useToast } from '../context/ToastContext'
+import { connectionsApi, extractApiError, messagingApi } from '../services/api'
+
+export function Connections() {
+  const { showToast } = useToast()
+  const navigate = useNavigate()
+  const [tab, setTab] = useState('accepted')
+  const [accepted, setAccepted] = useState([])
+  const [incoming, setIncoming] = useState([])
+  const [outgoing, setOutgoing] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [busyId, setBusyId] = useState(null)
+
+  const loadAll = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [accRes, incRes, outRes] = await Promise.all([
+        connectionsApi.listAccepted(),
+        connectionsApi.listIncoming(),
+        connectionsApi.listOutgoing(),
+      ])
+      setAccepted(accRes.data.results || accRes.data || [])
+      setIncoming(incRes.data.results || incRes.data || [])
+      setOutgoing(outRes.data.results || outRes.data || [])
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not load connections.'), 'error')
+    } finally {
+      setLoading(false)
+    }
+  }, [showToast])
+
+  useEffect(() => {
+    loadAll()
+  }, [loadAll])
+
+  const handleAction = async (id, action) => {
+    setBusyId(id)
+    try {
+      if (action === 'accept') await connectionsApi.accept(id)
+      if (action === 'reject') await connectionsApi.reject(id)
+      if (action === 'cancel') await connectionsApi.cancel(id)
+      showToast(`Connection request ${action}ed.`, 'success')
+      await loadAll()
+    } catch (err) {
+      showToast(extractApiError(err, 'Action failed.'), 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const openChat = async (connectionId) => {
+    try {
+      const response = await messagingApi.listConversations()
+      const conversations = response.data.results || response.data || []
+      const conversation = conversations.find(
+        (item) => String(item.connection_id) === String(connectionId)
+      )
+      if (!conversation) {
+        showToast('Chat is not available for this connection yet.', 'error')
+        return
+      }
+      navigate(`/chat/${conversation.id}`)
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not open chat.'), 'error')
+    }
+  }
+
+  const currentList =
+    tab === 'accepted' ? accepted : tab === 'incoming' ? incoming : outgoing
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-pink-400">
+            Learning Network
+          </p>
+          <h1 className="mt-1 font-display text-3xl font-extrabold text-white">Connections</h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Manage your accepted peers, incoming invites, and outgoing connection requests.
+          </p>
+        </div>
+        <Link to="/explore-mentors" className="btn-primary py-2.5 text-xs">
+          Find Mentors
+        </Link>
+      </div>
+
+      {/* Tabs */}
+      <div className="glass-panel inline-flex flex-wrap gap-1.5 rounded-2xl p-2">
+        {[
+          { id: 'accepted', label: `Connected (${accepted.length})`, icon: UserCheck },
+          { id: 'incoming', label: `Incoming (${incoming.length})`, icon: Users },
+          { id: 'outgoing', label: `Sent (${outgoing.length})`, icon: Clock },
+        ].map((item) => {
+          const Icon = item.icon
+          const active = tab === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                active
+                  ? 'border border-violet-400/40 bg-gradient-to-r from-violet-600/35 to-pink-500/25 text-white'
+                  : 'text-slate-400 hover:bg-white/[0.05] hover:text-white'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {item.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* List */}
+      {loading ? (
+        <div className="space-y-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="skeleton h-24 rounded-2xl" />
+          ))}
+        </div>
+      ) : currentList.length === 0 ? (
+        <div className="glass-panel rounded-3xl p-12 text-center">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-500/20 text-violet-300">
+            <Users className="h-7 w-7" />
+          </span>
+          <h2 className="mt-4 font-display text-xl font-bold text-white">
+            {tab === 'accepted'
+              ? 'No connections yet'
+              : tab === 'incoming'
+              ? 'No incoming requests'
+              : 'No pending sent requests'}
+          </h2>
+          <p className="mx-auto mt-2 max-w-md text-sm text-slate-400">
+            Explore mentors and peers who share your learning goals to start building your SkillSwap circle.
+          </p>
+          <Link to="/explore-mentors" className="btn-secondary mt-6 py-2.5 text-xs">
+            Explore Mentors
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {currentList.map((conn) => {
+            const peer = conn.peer || (tab === 'incoming' ? conn.requester : conn.receiver)
+            const isBusy = busyId === conn.id
+            return (
+              <motion.article
+                key={conn.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="glass-card flex flex-col justify-between gap-4 rounded-2xl p-5 sm:flex-row sm:items-center"
+              >
+                <div className="flex items-center gap-4">
+                  <Link
+                    to={`/profiles/${peer?.id}`}
+                    className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-violet-400/30 bg-gradient-to-br from-violet-600/35 to-pink-500/35 font-display font-bold text-white"
+                  >
+                    {peer?.profile_picture_url ? (
+                      <img
+                        src={peer.profile_picture_url}
+                        alt={peer.full_name}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      (peer?.full_name || 'M')[0].toUpperCase()
+                    )}
+                  </Link>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Link
+                        to={`/profiles/${peer?.id}`}
+                        className="truncate font-display text-base font-bold text-white hover:text-pink-300"
+                      >
+                        {peer?.full_name}
+                      </Link>
+                      {peer?.is_email_verified && (
+                        <BadgeCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+                      )}
+                    </div>
+                    <p className="truncate text-xs text-slate-400">
+                      {peer?.headline || 'SkillSwap Member'}
+                    </p>
+                    {conn.message && (
+                      <p className="mt-1 text-xs italic text-slate-300">&ldquo;{conn.message}&rdquo;</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <Link to={`/profiles/${peer?.id}`} className="btn-secondary py-2 text-xs">
+                    View Profile
+                  </Link>
+                  {tab === 'accepted' && (
+                    <button
+                      type="button"
+                      onClick={() => openChat(conn.id)}
+                      className="btn-primary py-2 text-xs"
+                    >
+                      Chat
+                    </button>
+                  )}
+                  {tab === 'incoming' && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleAction(conn.id, 'accept')}
+                        className="btn-primary py-2 text-xs"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleAction(conn.id, 'reject')}
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Reject
+                      </button>
+                    </>
+                  )}
+                  {tab === 'outgoing' && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleAction(conn.id, 'cancel')}
+                      className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-rose-500/15 hover:text-rose-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </motion.article>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
