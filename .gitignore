@@ -1,0 +1,27 @@
+# Python
+venv/
+__pycache__/
+*.py[cod]
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# User uploads and backups
+media/
+backups/
+
+# Django generated files
+staticfiles/
+*.sqlite3
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+
+# Temporary backup copies
+*.bak
+*.before-*
+*.phase*-backup
