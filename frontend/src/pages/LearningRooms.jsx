@@ -267,24 +267,43 @@ export function LearningRooms() {
     typingActiveRef.current = false
   }
 
-  const sendMessage = (event) => {
+  const sendMessage = async (event) => {
     event.preventDefault()
     const content = message.trim()
     const socket = socketRef.current
 
-    if (!content || !socket || socket.readyState !== WebSocket.OPEN) {
-      showToast('Chat connection is not ready yet.', 'error')
-      return
-    }
+    if (!content || !selectedRoom) return
 
     if (content.length > 3000) {
       showToast('Message cannot exceed 3000 characters.', 'error')
       return
     }
 
-    socket.send(JSON.stringify({ content }))
-    setMessage('')
-    stopRoomTyping()
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ content }))
+      setMessage('')
+      stopRoomTyping()
+      return
+    }
+
+    try {
+      const response = await learningRoomsApi.sendMessage(selectedRoom.id, content)
+      const savedMessage = response.data?.message || response.data?.data || response.data
+
+      if (savedMessage?.id) {
+        setMessages((current) =>
+          current.some((item) => item.id === savedMessage.id)
+            ? current
+            : [...current, savedMessage]
+        )
+      }
+
+      setMessage('')
+      stopRoomTyping()
+      showToast('Message sent successfully.', 'success')
+    } catch (error) {
+      showToast(extractApiError(error, 'Message could not be sent.'), 'error')
+    }
   }
 
   const visibleRooms = activeTab === 'mine' ? myRooms : rooms
@@ -490,7 +509,7 @@ export function LearningRooms() {
               />
               <button
                 type="submit"
-                disabled={!message.trim() || socketStatus !== 'connected'}
+                disabled={!message.trim()}
                 aria-label="Send message"
                 className="btn-primary !rounded-xl !px-4"
               >
