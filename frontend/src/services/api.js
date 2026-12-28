@@ -132,6 +132,7 @@ export const profilesApi = {
   getPublicProfile: (id) => api.get(`/profiles/${id}/`),
   exploreMentors: (params = {}) => api.get('/profiles/explore-mentors/', { params }),
   exploreMembers: (params = {}) => api.get('/profiles/explore-members/', { params }),
+  directory: (params = {}) => api.get('/profiles/directory/', { params }),
   getMentorDetail: (id) => api.get(`/profiles/mentors/${id}/`),
 }
 

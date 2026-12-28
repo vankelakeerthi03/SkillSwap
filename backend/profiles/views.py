@@ -217,6 +217,52 @@ class ExploreMentorsView(generics.ListAPIView):
         return Response(serializer.data)
 
 
+class AllProfilesView(generics.ListAPIView):
+    """Paginated directory of all active, public SkillSwap profiles."""
+
+    permission_classes = [permissions.AllowAny]
+    serializer_class = PublicProfileSerializer
+    pagination_class = MentorPagination
+
+    def get_queryset(self):
+        qs = (
+            UserProfile.objects.select_related("user")
+            .prefetch_related("user__skills__category")
+            .filter(
+                is_public=True,
+                user__is_active=True,
+                user__is_suspended=False,
+            )
+        )
+
+        if self.request.user.is_authenticated:
+            qs = qs.exclude(user=self.request.user)
+
+        search = (self.request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(user__full_name__icontains=search)
+                | Q(headline__icontains=search)
+                | Q(bio__icontains=search)
+            )
+
+        return qs.distinct().order_by("-user__is_email_verified", "-updated_at")
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        items = list(page) if page is not None else list(queryset)
+        conn_map = _build_connection_map(request.user, [p.user_id for p in items])
+        serializer = self.get_serializer(
+            items,
+            many=True,
+            context={**self.get_serializer_context(), "connection_map": conn_map},
+        )
+        if page is not None:
+            return self.get_paginated_response(serializer.data)
+        return Response(serializer.data)
+
+
 class ExploreMembersView(generics.ListAPIView):
     """
     Paginated directory of active, public members who have at least one LEARN skill.

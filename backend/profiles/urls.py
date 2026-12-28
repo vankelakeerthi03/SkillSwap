@@ -3,6 +3,7 @@
 from django.urls import path
 
 from .views import (
+    AllProfilesView,
     DashboardSummaryView,
     ExploreMentorsView,
     ExploreMembersView,
@@ -12,6 +13,7 @@ from .views import (
 )
 
 urlpatterns = [
+    path("directory/", AllProfilesView.as_view(), name="profiles-directory"),
     path("me/", MyProfileView.as_view(), name="profiles-me"),
     path("me/completion/", MyProfileCompletionView.as_view(), name="profiles-me-completion"),
     path("dashboard-summary/", DashboardSummaryView.as_view(), name="profiles-dashboard-summary"),
