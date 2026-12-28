@@ -87,9 +87,11 @@ export function Chat() {
     const token = tokenStorage.getAccess()
     if (!token) return undefined
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const backendUrl = new URL(import.meta.env.VITE_API_BASE_URL || '/api', window.location.origin)
+    backendUrl.pathname = backendUrl.pathname.replace(/\/api\/?$/, '')
+    backendUrl.protocol = backendUrl.protocol === 'https:' ? 'wss:' : 'ws:'
     const socket = new WebSocket(
-      `${protocol}//${window.location.host}/ws/chat/${conversationId}/?token=${encodeURIComponent(token)}`
+      `${backendUrl.origin}/ws/chat/${conversationId}/?token=${encodeURIComponent(token)}`
     )
     socketRef.current = socket
 

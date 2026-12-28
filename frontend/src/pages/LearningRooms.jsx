@@ -113,10 +113,11 @@ export function LearningRooms() {
       return undefined
     }
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const backendUrl = new URL(import.meta.env.VITE_API_BASE_URL || '/api', window.location.origin)
+    backendUrl.pathname = backendUrl.pathname.replace(/\/api\/?$/, '')
+    backendUrl.protocol = backendUrl.protocol === 'https:' ? 'wss:' : 'ws:'
     const socketUrl =
-      `${protocol}//${window.location.host}` +
-      `/ws/learning-rooms/${selectedRoom.id}/?token=${encodeURIComponent(token)}`
+      `${backendUrl.origin}/ws/learning-rooms/${selectedRoom.id}/?token=${encodeURIComponent(token)}`
 
     const socket = new WebSocket(socketUrl)
     socketRef.current = socket
