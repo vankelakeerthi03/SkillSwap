@@ -20,6 +20,7 @@ import { useToast } from '../context/ToastContext'
 import { AmbientBackground } from '../components/AmbientBackground'
 import { BrandLogo } from '../components/BrandLogo'
 import NotificationsCenter from '../components/NotificationsCenter'
+import { AIChatWidget } from '../components/AIChatWidget'
 import { bookingsApi, messagingApi } from '../services/api'
 
 const NAV_ITEMS = [
@@ -33,6 +34,7 @@ const NAV_ITEMS = [
   { label: 'Bookings', to: '/bookings', icon: CalendarDays },
   { label: 'Learning Rooms', to: '/learning-rooms', icon: Users },
   { label: 'Messages', to: '/chat', icon: MessageCircle },
+  { label: 'AI Assistant', to: '/ai-assistant', icon: Sparkles },
 ]
 
 export function AppLayout() {
@@ -256,6 +258,7 @@ export function AppLayout() {
           <Outlet />
         </main>
       </div>
+      <AIChatWidget />
     </div>
   )
 }

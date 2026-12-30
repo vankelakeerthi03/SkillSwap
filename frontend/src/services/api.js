@@ -198,6 +198,7 @@ export const learningRoomsApi = {
   leaveRoom: (id) => api.post(`/learning-rooms/${id}/leave/`),
   getMembers: (id) => api.get(`/learning-rooms/${id}/members/`),
   getMessages: (id) => api.get(`/learning-rooms/${id}/messages/`),
+  getVideoToken: (id) => api.post(`/learning-rooms/${id}/video-token/`),
   sendMessage: (id, content) =>
     api.post(`/learning-rooms/${id}/messages/`, { content }),
 }

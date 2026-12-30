@@ -34,3 +34,7 @@ txaio==26.12.1
 typing_extensions==4.16.0
 ujson==6.1.0
 zope.interface==8.7
+
+livekit-api==2.1.0
+
+google-genai>=1.0.0,<2.0.0

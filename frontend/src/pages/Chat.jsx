@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Check, CheckCheck, MessageCircle, Send, UserCircle2, Phone, Video, PhoneOff, Mic, MicOff, VideoOff, Trash2 } from 'lucide-react'
+import { ArrowLeft, Check, CheckCheck, MessageCircle, Send, UserCircle2, Trash2, Phone, Video } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { useCalls } from '../context/CallContext'
 import { extractApiError, messagingApi, tokenStorage } from '../services/api'
 
 export function Chat() {
@@ -12,6 +13,7 @@ export function Chat() {
   const resolvingConnection = Boolean(location.state?.resolveConnection)
   const { user } = useAuth()
   const { showToast } = useToast()
+  const { call, socketReady, startCall } = useCalls()
   const [conversations, setConversations] = useState([])
   const [messages, setMessages] = useState([])
   const [content, setContent] = useState('')
@@ -20,21 +22,6 @@ export function Chat() {
   const typingActiveRef = useRef(false)
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
-  const [callStatus, setCallStatus] = useState('idle')
-  const [callType, setCallType] = useState('audio')
-  const [incomingCall, setIncomingCall] = useState(null)
-  const [isMuted, setIsMuted] = useState(false)
-  const [cameraEnabled, setCameraEnabled] = useState(true)
-  const [remoteStream, setRemoteStream] = useState(null)
-  const [localStream, setLocalStream] = useState(null)
-  const peerConnectionRef = useRef(null)
-  const localStreamRef = useRef(null)
-  const remoteAudioRef = useRef(null)
-  const remoteVideoRef = useRef(null)
-  const localVideoRef = useRef(null)
-  const pendingCandidatesRef = useRef([])
-  const callTypeRef = useRef('audio')
-  const callSignalHandlerRef = useRef(null)
   const socketRef = useRef(null)
   const currentUserIdRef = useRef(user?.id)
   currentUserIdRef.current = user?.id
@@ -167,11 +154,6 @@ export function Chat() {
       try {
         const data = JSON.parse(event.data)
 
-        if (data.type === 'call_signal') {
-          callSignalHandlerRef.current?.(data)
-          return
-        }
-
         if (data.type === 'typing') {
           setTypingUser(data.is_typing ? data.sender_name : '')
           return
@@ -195,7 +177,6 @@ export function Chat() {
         }
 
         if (data.type === 'chat_blocked') {
-          cleanupCall()
           showToast('This chat is no longer available.', 'error')
           navigate('/connections')
           return
@@ -244,52 +225,6 @@ export function Chat() {
   }, [conversationId, showToast, user?.id, resolvingConnection])
 
   useEffect(() => {
-    const incoming = Boolean(incomingCall)
-    const ringing = incoming || callStatus === 'calling'
-    if (!ringing) return undefined
-
-    let audio
-    let interval
-    let stopped = false
-
-    const playTone = async () => {
-      try {
-        const Audio = window.AudioContext || window.webkitAudioContext
-        if (!Audio || stopped) return
-        audio = audio || new Audio()
-        if (audio.state === 'suspended') await audio.resume()
-        if (stopped) return
-
-        const now = audio.currentTime
-        ;(incoming ? [660, 880] : [480, 620]).forEach((frequency, index) => {
-          const oscillator = audio.createOscillator()
-          const gain = audio.createGain()
-          oscillator.frequency.value = frequency
-          oscillator.type = 'sine'
-          gain.gain.setValueAtTime(0.0001, now)
-          gain.gain.exponentialRampToValueAtTime(0.12, now + 0.04)
-          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28)
-          oscillator.connect(gain)
-          gain.connect(audio.destination)
-          oscillator.start(now + index * 0.32)
-          oscillator.stop(now + index * 0.32 + 0.3)
-        })
-      } catch (error) {
-        console.warn('Call ringtone unavailable:', error)
-      }
-    }
-
-    playTone()
-    interval = window.setInterval(playTone, incoming ? 1500 : 1800)
-
-    return () => {
-      stopped = true
-      window.clearInterval(interval)
-      if (audio && audio.state !== 'closed') audio.close().catch(() => {})
-    }
-  }, [incomingCall, callStatus])
-
-  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
@@ -297,269 +232,7 @@ export function Chat() {
     (item) => String(item.id) === String(conversationId)
   )
   const peer = activeConversation?.peer
-  const isCallActive = callStatus !== 'idle' || Boolean(incomingCall)
-
-
-  const sendCallSignal = (type, data = {}) => {
-    const socket = socketRef.current
-    if (socket?.readyState !== WebSocket.OPEN) {
-      showToast('Chat connection unavailable. Please try again.', 'error')
-      return false
-    }
-    socket.send(JSON.stringify({ type, data }))
-    return true
-  }
-
-  const cleanupCall = () => {
-    peerConnectionRef.current?.close()
-    peerConnectionRef.current = null
-    localStreamRef.current?.getTracks().forEach((track) => track.stop())
-    localStreamRef.current = null
-    setLocalStream(null)
-    setRemoteStream(null)
-    setIncomingCall(null)
-    setCallStatus('idle')
-    setIsMuted(false)
-    setCameraEnabled(true)
-    pendingCandidatesRef.current = []
-  }
-
-  const createPeerConnection = (stream) => {
-    const pc = new RTCPeerConnection({
-      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-    })
-
-    peerConnectionRef.current = pc
-
-    if (stream) {
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream))
-    }
-
-    pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        sendCallSignal('ice_candidate', { candidate: event.candidate })
-      }
-    }
-
-    pc.ontrack = (event) => {
-      console.log('[WebRTC] Remote track received:', event.track.kind, event.track.readyState)
-
-      const remote = event.streams?.[0]
-      if (remote) {
-        setRemoteStream(remote)
-      } else if (event.track) {
-        setRemoteStream((current) => {
-          const stream = current || new MediaStream()
-          if (!stream.getTracks().some((track) => track.id === event.track.id)) {
-            stream.addTrack(event.track)
-          }
-          return stream
-        })
-      }
-    }
-
-    pc.onconnectionstatechange = () => {
-      if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) {
-        if (pc.connectionState !== 'disconnected') cleanupCall()
-      }
-    }
-
-    return pc
-  }
-
-  const startCall = async (type) => {
-    if (callStatus !== 'idle') return
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      showToast('Microphone and camera require HTTPS or localhost.', 'error')
-      return
-    }
-
-    try {
-      callTypeRef.current = type
-      setCallType(type)
-      setCallStatus('calling')
-
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: type === 'video',
-      })
-
-      localStreamRef.current = stream
-      setLocalStream(stream)
-
-      const pc = createPeerConnection(stream)
-      const offer = await pc.createOffer()
-      await pc.setLocalDescription(offer)
-
-      if (!sendCallSignal('call_offer', {
-        description: pc.localDescription,
-        call_type: type,
-      })) {
-        cleanupCall()
-      }
-    } catch (error) {
-      cleanupCall()
-      showToast(error.message || 'Could not start the call. Check device permissions.', 'error')
-    }
-  }
-
-  const acceptCall = async () => {
-    if (!incomingCall) return
-
-    try {
-      const type = incomingCall.call_type || 'audio'
-      callTypeRef.current = type
-      setCallType(type)
-
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: type === 'video',
-      })
-
-      localStreamRef.current = stream
-      setLocalStream(stream)
-
-      const pc = createPeerConnection()
-      await pc.setRemoteDescription(new RTCSessionDescription(incomingCall.description))
-
-      // Attach B's media to the audio/video transceivers offered by A.
-      for (const track of stream.getTracks()) {
-        const transceiver = pc.getTransceivers().find(
-          (item) => item.receiver?.track?.kind === track.kind && !item.stopped
-        )
-
-        if (transceiver) {
-          await transceiver.sender.replaceTrack(track)
-          transceiver.direction = 'sendrecv'
-        } else {
-          pc.addTrack(track, stream)
-        }
-      }
-
-      for (const candidate of pendingCandidatesRef.current) {
-        await pc.addIceCandidate(new RTCIceCandidate(candidate))
-      }
-      pendingCandidatesRef.current = []
-
-      const answer = await pc.createAnswer()
-      await pc.setLocalDescription(answer)
-
-      if (sendCallSignal('call_answer', { description: pc.localDescription })) {
-        setIncomingCall(null)
-        setCallStatus('connected')
-      } else {
-        cleanupCall()
-      }
-    } catch (error) {
-      cleanupCall()
-      showToast(error.message || 'Could not accept the call.', 'error')
-    }
-  }
-
-  const rejectCall = () => {
-    sendCallSignal('call_reject')
-    cleanupCall()
-  }
-
-  const endCall = () => {
-    sendCallSignal('call_end')
-    cleanupCall()
-  }
-
-  const toggleMute = () => {
-    const next = !isMuted
-    localStreamRef.current?.getAudioTracks().forEach((track) => {
-      track.enabled = !next
-    })
-    setIsMuted(next)
-  }
-
-  const toggleCamera = () => {
-    const next = !cameraEnabled
-    localStreamRef.current?.getVideoTracks().forEach((track) => {
-      track.enabled = !next
-    })
-    setCameraEnabled(next)
-  }
-
-  callSignalHandlerRef.current = async (signal) => {
-    try {
-      const { event_type: type, data = {} } = signal
-
-      if (type === 'call_offer') {
-        if (callStatus !== 'idle' || incomingCall) {
-          sendCallSignal('call_reject')
-          return
-        }
-        setIncomingCall({
-          ...data,
-          sender_id: signal.sender_id,
-        })
-        setCallType(data.call_type || 'audio')
-        setCallStatus('incoming')
-      } else if (type === 'call_answer') {
-        const pc = peerConnectionRef.current
-        if (pc && data.description) {
-          await pc.setRemoteDescription(new RTCSessionDescription(data.description))
-          for (const candidate of pendingCandidatesRef.current) {
-            await pc.addIceCandidate(new RTCIceCandidate(candidate))
-          }
-          pendingCandidatesRef.current = []
-          setCallStatus('connected')
-        }
-      } else if (type === 'ice_candidate') {
-        const pc = peerConnectionRef.current
-        if (data.candidate) {
-          if (pc?.remoteDescription) {
-            await pc.addIceCandidate(new RTCIceCandidate(data.candidate))
-          } else {
-            pendingCandidatesRef.current.push(data.candidate)
-          }
-        }
-      } else if (type === 'call_reject') {
-        cleanupCall()
-        showToast('The other person declined the call.', 'info')
-      } else if (type === 'call_end') {
-        cleanupCall()
-        showToast('Call ended.', 'info')
-      }
-    } catch (error) {
-      cleanupCall()
-      showToast(error.message || 'Call connection failed.', 'error')
-    }
-  }
-
-  useEffect(() => {
-    if (localVideoRef.current && localStream) {
-      localVideoRef.current.srcObject = localStream
-      localVideoRef.current.play().catch((error) => {
-        console.warn('[WebRTC] Local video playback:', error.message)
-      })
-    }
-  }, [localStream, callStatus, callType])
-
-  useEffect(() => {
-    if (remoteAudioRef.current && remoteStream) {
-      remoteAudioRef.current.srcObject = remoteStream
-      remoteAudioRef.current.play().catch((error) => {
-        console.warn('[WebRTC] Remote audio playback:', error.message)
-      })
-    }
-    if (remoteVideoRef.current && remoteStream) {
-      remoteVideoRef.current.srcObject = remoteStream
-      remoteVideoRef.current.play().catch((error) => {
-        console.warn('[WebRTC] Remote video playback:', error.message)
-      })
-    }
-  }, [remoteStream, callStatus, callType])
-
-  useEffect(() => {
-    return () => {
-      peerConnectionRef.current?.close()
-      localStreamRef.current?.getTracks().forEach((track) => track.stop())
-    }
-  }, [])
+  const isCallActive = Boolean(call)
 
   const handleTyping = (value) => {
     setContent(value)
@@ -743,83 +416,28 @@ export function Chat() {
                 <div className="ml-auto flex shrink-0 items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => startCall('audio')}
-                  disabled={callStatus !== 'idle'}
-                  title="Voice call"
-                  aria-label="Start voice call"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-violet-400/30 bg-gradient-to-r from-violet-600/20 to-pink-500/20 text-pink-200 transition hover:brightness-125 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <Phone className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => startCall('video')}
-                  disabled={callStatus !== 'idle'}
-                  title="Video call"
-                  aria-label="Start video call"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-violet-400/20 bg-violet-500/10 text-violet-300 transition hover:bg-violet-500/20 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <Video className="h-5 w-5" />
+                    onClick={() => startCall(peer?.id, 'audio', peer?.full_name)}
+                    disabled={!socketReady || Boolean(call) || !peer?.id}
+                    title="Voice call"
+                    aria-label="Start voice call"
+                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-violet-400/30 bg-gradient-to-r from-violet-600/20 to-pink-500/20 text-pink-200 transition hover:brightness-125 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Phone className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startCall(peer?.id, 'video', peer?.full_name)}
+                    disabled={!socketReady || Boolean(call) || !peer?.id}
+                    title="Video call"
+                    aria-label="Start video call"
+                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-violet-400/20 bg-violet-500/10 text-violet-300 transition hover:bg-violet-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Video className="h-5 w-5" />
                   </button>
                 </div>
               </div>
 
-              {incomingCall && (
-                <div className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-400/30 bg-violet-500/10 p-4">
-                  <div>
-                    <p className="font-semibold text-white">
-                      Incoming {incomingCall.call_type === 'video' ? 'video' : 'voice'} call
-                    </p>
-                    <p className="text-sm text-slate-400">Someone is calling you.</p>
-                  </div>
-                  <div className="flex gap-2">
-                    <button type="button" onClick={acceptCall} className="rounded-xl bg-gradient-to-r from-violet-600 to-pink-600 px-4 py-2 text-sm font-semibold text-white hover:brightness-110">
-                      Accept
-                    </button>
-                    <button type="button" onClick={rejectCall} className="rounded-xl bg-gradient-to-r from-violet-600 to-pink-600 px-4 py-2 text-sm font-semibold text-white hover:brightness-110">
-                      Decline
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {['calling', 'connected'].includes(callStatus) && (
-                <div className="m-4 space-y-4 rounded-2xl border border-violet-400/20 bg-slate-900/80 p-4">
-                  <div className="flex items-center justify-between">
-                    <p className="font-semibold text-white">
-                      {callStatus === 'calling' ? 'Calling...' : `${callType === 'video' ? 'Video' : 'Voice'} call connected`}
-                    </p>
-                    <span className="text-xs text-pink-300">{callStatus === 'connected' ? 'Connected' : 'Waiting'}</span>
-                  </div>
-
-                  {callType === 'video' && (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <video ref={remoteVideoRef} autoPlay playsInline className="aspect-video w-full rounded-xl bg-black object-cover" />
-                      <video ref={localVideoRef} autoPlay muted playsInline className="aspect-video w-full rounded-xl bg-black object-cover" />
-                    </div>
-                  )}
-                  <audio ref={remoteAudioRef} autoPlay />
-
-                  <div className="flex flex-wrap justify-center gap-3">
-                    <button type="button" onClick={toggleMute} className="flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2 text-sm text-white hover:bg-white/20">
-                      {isMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                      {isMuted ? 'Unmute' : 'Mute'}
-                    </button>
-                    {callType === 'video' && (
-                      <button type="button" onClick={toggleCamera} className="flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2 text-sm text-white hover:bg-white/20">
-                        <VideoOff className="h-4 w-4" />
-                        {cameraEnabled ? 'Camera Off' : 'Camera On'}
-                      </button>
-                    )}
-                    <button type="button" onClick={endCall} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-pink-600 px-4 py-2 text-sm font-semibold text-white hover:brightness-110">
-                      <PhoneOff className="h-4 w-4" />
-                      End Call
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {!isCallActive && (
+              {!call && (
                 <>
               <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
                 {loading ? (

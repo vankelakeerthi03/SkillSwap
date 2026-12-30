@@ -32,15 +32,39 @@ export function GlobalCallOverlay() {
   const remoteAudioRef = useRef(null)
 
   useEffect(() => {
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = localStream || null
+    const video = localVideoRef.current
+    if (!video) return
+
+    video.srcObject = localStream || null
+    if (localStream) {
+      video.play().catch((playError) => {
+        console.warn('[Call] Local video playback:', playError.message)
+      })
     }
-  }, [localStream])
+  }, [localStream, call?.status, call?.callType])
 
   useEffect(() => {
-    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStream || null
-    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remoteStream || null
-  }, [remoteStream])
+    const video = remoteVideoRef.current
+    const audio = remoteAudioRef.current
+
+    if (video) {
+      video.srcObject = remoteStream || null
+      if (remoteStream) {
+        video.play().catch((playError) => {
+          console.warn('[Call] Remote video playback:', playError.message)
+        })
+      }
+    }
+
+    if (audio) {
+      audio.srcObject = remoteStream || null
+      if (remoteStream) {
+        audio.play().catch((playError) => {
+          console.warn('[Call] Remote audio playback:', playError.message)
+        })
+      }
+    }
+  }, [remoteStream, call?.status, call?.callType])
 
   if (!call && !error) return null
 

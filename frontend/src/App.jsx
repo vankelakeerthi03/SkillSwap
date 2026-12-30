@@ -32,6 +32,7 @@ import { VerifyEmailPage } from './pages/VerifyEmailPage'
 import { GuestOnlyRoute, ProtectedRoute } from './routes/ProtectedRoute'
 import { AdminRoute } from './routes/AdminRoute'
 import { AdminDashboard } from './pages/AdminDashboard'
+import { AIAssistant } from './pages/AIAssistant'
 
 export default function App() {
   return (
@@ -95,6 +96,7 @@ export default function App() {
                 <Route path="/learning-rooms" element={<LearningRooms />} />
                 <Route path="/chat" element={<Chat />} />
                 <Route path="/chat/:conversationId" element={<Chat />} />
+                <Route path="/ai-assistant" element={<AIAssistant />} />
               </Route>
 
               <Route path="*" element={<NotFoundPage />} />

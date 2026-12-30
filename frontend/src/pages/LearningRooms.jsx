@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   ArrowLeft, BookOpen, Hash, Lock, LogOut, MessageCircle,
-  Plus, RefreshCw, Send, Users, X, Globe, Crown,
+  Plus, RefreshCw, Send, Users, X, Globe, Crown, Video,
 } from 'lucide-react'
+import RoomVideoCall from '../components/RoomVideoCall'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import {
@@ -46,6 +47,7 @@ export function LearningRooms() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [socketStatus, setSocketStatus] = useState('disconnected')
+  const [showVideoCall, setShowVideoCall] = useState(false)
 
   const socketRef = useRef(null)
   const bottomRef = useRef(null)
@@ -83,6 +85,7 @@ export function LearningRooms() {
       return
     }
 
+    setShowVideoCall(false)
     setSelectedRoom(room)
     setMessages([])
     setMembers([])
@@ -182,6 +185,7 @@ export function LearningRooms() {
       setShowForm(false)
       await loadRooms()
       setActiveTab('mine')
+      setShowVideoCall(false)
       setSelectedRoom(response.data)
       setMessages([])
       setMembers([])
@@ -227,6 +231,7 @@ export function LearningRooms() {
       showToast('You left the room.', 'success')
 
       socketRef.current?.close()
+      setShowVideoCall(false)
       setSelectedRoom(null)
       setMessages([])
       setMembers([])
@@ -426,7 +431,7 @@ export function LearningRooms() {
               <div className="flex min-w-0 items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => setSelectedRoom(null)}
+                  onClick={() => { setShowVideoCall(false); setSelectedRoom(null) }}
                   className="rounded-xl border border-white/10 p-2 text-slate-300 hover:bg-white/5"
                   aria-label="Back to rooms"
                 >
@@ -439,14 +444,33 @@ export function LearningRooms() {
                   </p>
                 </div>
               </div>
-              <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold ${
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowVideoCall((value) => !value)}
+                  className="flex items-center gap-2 rounded-xl border border-violet-400/30 bg-violet-500/15 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-500/25"
+                >
+                  <Video size={15} />
+                  {showVideoCall ? 'Close Call' : 'Start Group Call'}
+                </button>
+                <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold ${
                 socketStatus === 'connected'
                   ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300'
                   : 'border-amber-400/30 bg-amber-500/10 text-amber-200'
               }`}>
                 {socketStatus === 'connected' ? 'LIVE' : socketStatus.toUpperCase()}
-              </span>
+                </span>
+              </div>
             </div>
+
+            {showVideoCall && (
+              <div className="px-3 sm:px-4">
+                <RoomVideoCall
+                  roomId={selectedRoom.id}
+                  onLeave={() => setShowVideoCall(false)}
+                />
+              </div>
+            )}
 
             <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
               {messages.length === 0 && (
