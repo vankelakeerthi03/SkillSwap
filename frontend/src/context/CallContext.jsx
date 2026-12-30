@@ -455,6 +455,11 @@ export function CallProvider({ children }) {
         setSocketReady(false)
 
         if (!disposed) {
+          if (callRef.current) {
+            cleanupCall()
+            setError('Calling connection was interrupted. The call has ended. Please try again.')
+          }
+
           reconnectTimerRef.current = window.setTimeout(connect, retryDelay)
           retryDelay = Math.min(retryDelay * 2, 15000)
         }

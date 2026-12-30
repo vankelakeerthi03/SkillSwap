@@ -54,6 +54,16 @@ class GlobalCallConsumer(AsyncJsonWebsocketConsumer):
             )
 
         for call_id in list(self.active_calls):
+            await self.channel_layer.group_send(
+                f"call_{call_id}",
+                {
+                    "type": "deliver_call_signal",
+                    "call_id": call_id,
+                    "event_type": "call_end",
+                    "sender_id": str(self.user.pk),
+                    "data": {"reason": "connection_lost"},
+                },
+            )
             await self.channel_layer.group_discard(
                 f"call_{call_id}",
                 self.channel_name,
