@@ -92,13 +92,19 @@ class PublicProfileDetailView(APIView):
             UserProfile.objects.select_related("user")
             .prefetch_related("user__skills__category")
             .filter(Q(id=pk) | Q(user_id=pk))
-            .filter(user__is_active=True, user__is_suspended=False)
+            .filter(
+                user__is_active=True,
+                user__is_suspended=False,
+                user__is_hidden_by_admin=False,
+            )
             .first()
         )
         if not profile:
             return Response({"detail": "Profile not found."}, status=status.HTTP_404_NOT_FOUND)
 
         is_owner = request.user.is_authenticated and profile.user_id == request.user.id
+        if profile.user.is_hidden_by_admin and not is_owner:
+            return Response({"detail": "Profile not found."}, status=status.HTTP_404_NOT_FOUND)
         if not profile.is_public and not is_owner:
             return Response(
                 {"detail": "This profile is private."},
@@ -132,6 +138,7 @@ class ExploreMentorsView(generics.ListAPIView):
                 is_public=True,
                 user__is_active=True,
                 user__is_suspended=False,
+                user__is_hidden_by_admin=False,
                 user__skills__skill_type=UserSkill.SkillType.TEACH,
             )
         )
@@ -232,6 +239,7 @@ class AllProfilesView(generics.ListAPIView):
                 is_public=True,
                 user__is_active=True,
                 user__is_suspended=False,
+                user__is_hidden_by_admin=False,
             )
         )
 
@@ -283,6 +291,7 @@ class ExploreMembersView(generics.ListAPIView):
                 show_learning_interests=True,
                 user__is_active=True,
                 user__is_suspended=False,
+                user__is_hidden_by_admin=False,
                 user__skills__skill_type=UserSkill.SkillType.LEARN,
             )
         )
@@ -392,6 +401,7 @@ class DashboardSummaryView(APIView):
                 is_public=True,
                 user__is_active=True,
                 user__is_suspended=False,
+                user__is_hidden_by_admin=False,
                 user__skills__skill_type=UserSkill.SkillType.TEACH,
             )
             .exclude(user=user)

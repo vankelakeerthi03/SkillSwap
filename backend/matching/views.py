@@ -40,6 +40,7 @@ class SmartRecommendationsView(APIView):
                 is_public=True,
                 user__is_active=True,
                 user__is_suspended=False,
+                user__is_hidden_by_admin=False,
                 user__skills__skill_type=UserSkill.SkillType.TEACH,
             )
             .exclude(user=user)

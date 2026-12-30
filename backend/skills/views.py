@@ -31,6 +31,7 @@ class SkillCategoryListView(generics.ListAPIView):
         active_public = Q(
             user_skills__user__is_active=True,
             user_skills__user__is_suspended=False,
+            user_skills__user__is_hidden_by_admin=False,
         )
         return SkillCategory.objects.annotate(
             mentor_count=Count(
@@ -102,6 +103,7 @@ class ExploreSkillsView(APIView):
         qs = UserSkill.objects.select_related("category", "user").filter(
             user__is_active=True,
             user__is_suspended=False,
+            user__is_hidden_by_admin=False,
         )
         if category_slug:
             qs = qs.filter(category__slug=category_slug)
@@ -254,6 +256,7 @@ class SkillDetailsView(APIView):
                 user__is_active=True,
                 user__is_suspended=False,
                 user__profile__is_public=True,
+                user__is_hidden_by_admin=False,
             )
         )
         if proficiency in ("BEGINNER", "INTERMEDIATE", "ADVANCED", "EXPERT"):

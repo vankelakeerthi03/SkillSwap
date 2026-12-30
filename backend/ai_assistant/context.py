@@ -24,6 +24,7 @@ def build_skillshare_context(user):
             is_public=True,
             user__is_active=True,
             user__is_suspended=False,
+            user__is_hidden_by_admin=False,
             user__skills__skill_type=UserSkill.SkillType.TEACH,
         )
         .exclude(user=user)
@@ -64,6 +65,7 @@ def build_skillshare_context(user):
             show_learning_interests=True,
             user__is_active=True,
             user__is_suspended=False,
+            user__is_hidden_by_admin=False,
             user__skills__skill_type=UserSkill.SkillType.LEARN,
         )
         .exclude(user=user)
@@ -141,6 +143,7 @@ def build_skillshare_context(user):
             starts_at__gte=now,
             mentor__is_active=True,
             mentor__is_suspended=False,
+            mentor__is_hidden_by_admin=False,
             mentor__profile__is_public=True,
         )
         .exclude(mentor=user)

@@ -222,4 +222,7 @@ export const notificationsApi = {
 export const adminApi = {
   getDashboard: () => api.get('/administration/dashboard/'),
   getAnalytics: () => api.get('/administration/analytics/'),
+  getUsers: (params) => api.get('/administration/users/', { params }),
+  setUserVisibility: (userId, is_hidden_by_admin) =>
+    api.patch(`/administration/users/${userId}/visibility/`, { is_hidden_by_admin }),
 }

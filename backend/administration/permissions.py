@@ -9,9 +9,7 @@ class IsPlatformAdmin(BasePermission):
         return bool(
             user
             and user.is_authenticated
-            and (
-                user.is_staff
-                or user.is_superuser
-                or user.role == "ADMIN"
-            )
+            and user.is_active
+            and user.is_staff
+            and user.role == "ADMIN"
         )

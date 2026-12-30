@@ -38,6 +38,10 @@ class ConnectionListCreateView(generics.ListCreateAPIView):
                 status=Connection.Status.ACCEPTED,
             )
             .exclude(
+                (Q(requester__is_hidden_by_admin=True) & ~Q(requester=user))
+                | (Q(receiver__is_hidden_by_admin=True) & ~Q(receiver=user))
+            )
+            .exclude(
                 Q(requester=user, receiver_id__in=blocked_ids)
                 | Q(receiver=user, requester_id__in=blocked_ids)
             )
@@ -51,6 +55,12 @@ class ConnectionListCreateView(generics.ListCreateAPIView):
         receiver_id = serializer.validated_data["receiver_id"]
         message = serializer.validated_data.get("message", "").strip()
 
+        if request.user.is_hidden_by_admin:
+            return Response(
+                {"detail": "This account cannot send new connection requests."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         if str(receiver_id) == str(request.user.id):
             return Response(
                 {"detail": "You cannot send a connection request to yourself."},
@@ -61,6 +71,7 @@ class ConnectionListCreateView(generics.ListCreateAPIView):
             id=receiver_id,
             is_active=True,
             is_suspended=False,
+            is_hidden_by_admin=False,
         ).first()
         if not receiver:
             return Response(
@@ -134,6 +145,7 @@ class IncomingConnectionsView(generics.ListAPIView):
                 "requester", "requester__profile", "receiver", "receiver__profile"
             )
             .filter(receiver=self.request.user, status=Connection.Status.PENDING)
+            .exclude(requester__is_hidden_by_admin=True)
             .exclude(requester_id__in=UserBlock.objects.filter(
                 Q(blocker=self.request.user) | Q(blocked=self.request.user)
             ).values_list("blocked_id", flat=True))
@@ -156,6 +168,7 @@ class OutgoingConnectionsView(generics.ListAPIView):
                 "requester", "requester__profile", "receiver", "receiver__profile"
             )
             .filter(requester=self.request.user, status=Connection.Status.PENDING)
+            .exclude(receiver__is_hidden_by_admin=True)
             .exclude(receiver_id__in=UserBlock.objects.filter(
                 Q(blocker=self.request.user) | Q(blocked=self.request.user)
             ).values_list("blocked_id", flat=True))

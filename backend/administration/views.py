@@ -1,6 +1,9 @@
 from datetime import timedelta
 
-from django.db.models import Avg, Count
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+
+from django.db.models import Avg, Count, Q
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from rest_framework.response import Response
@@ -107,4 +110,95 @@ class AdminAnalyticsView(APIView):
                 "skills": UserSkill.objects.count(),
                 "learning_rooms": LearningRoom.objects.count(),
             },
+        })
+
+
+class AdminUsersView(APIView):
+    """Search and paginate platform accounts for authorized administrators."""
+
+    permission_classes = [IsPlatformAdmin]
+
+    def get(self, request):
+        queryset = User.objects.all().order_by("-created_at")
+
+        search = (request.query_params.get("search") or "").strip()
+        if search:
+            queryset = queryset.filter(
+                Q(full_name__icontains=search) | Q(email__icontains=search)
+            )
+
+        visibility = request.query_params.get("visibility")
+        if visibility == "hidden":
+            queryset = queryset.filter(is_hidden_by_admin=True)
+        elif visibility == "visible":
+            queryset = queryset.filter(is_hidden_by_admin=False)
+
+        try:
+            page = max(1, int(request.query_params.get("page", 1)))
+            page_size = min(
+                50,
+                max(1, int(request.query_params.get("page_size", 20))),
+            )
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "page and page_size must be valid integers."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        total = queryset.count()
+        start = (page - 1) * page_size
+
+        users = queryset[start:start + page_size]
+        results = [
+            {
+                "id": str(user.id),
+                "full_name": user.full_name,
+                "email": user.email,
+                "role": user.role,
+                "is_active": user.is_active,
+                "is_suspended": user.is_suspended,
+                "is_email_verified": user.is_email_verified,
+                "is_hidden_by_admin": user.is_hidden_by_admin,
+                "created_at": user.created_at,
+            }
+            for user in users
+        ]
+
+        return Response({
+            "count": total,
+            "page": page,
+            "page_size": page_size,
+            "results": results,
+        })
+
+
+class AdminUserVisibilityView(APIView):
+    """Reversibly hide or restore an account without deleting its data."""
+
+    permission_classes = [IsPlatformAdmin]
+
+    def patch(self, request, user_id):
+        value = request.data.get("is_hidden_by_admin")
+
+        if type(value) is not bool:
+            return Response(
+                {"detail": "is_hidden_by_admin must be true or false."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        target = get_object_or_404(User, id=user_id)
+
+        if value and target.role == "ADMIN":
+            return Response(
+                {"detail": "Administrator accounts cannot be hidden."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        target.is_hidden_by_admin = value
+        target.save(update_fields=["is_hidden_by_admin", "updated_at"])
+
+        return Response({
+            "id": str(target.id),
+            "is_hidden_by_admin": target.is_hidden_by_admin,
+            "message": "Account hidden from public discovery."
+                if value else "Account restored to public discovery.",
         })
