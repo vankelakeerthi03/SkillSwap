@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Check, CheckCheck, MessageCircle, Send, UserCircle2, Phone, Video, PhoneOff, Mic, MicOff, VideoOff } from 'lucide-react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeft, Check, CheckCheck, MessageCircle, Send, UserCircle2, Phone, Video, PhoneOff, Mic, MicOff, VideoOff, Trash2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { extractApiError, messagingApi, tokenStorage } from '../services/api'
 
 export function Chat() {
   const { conversationId } = useParams()
+  const location = useLocation()
   const navigate = useNavigate()
+  const resolvingConnection = Boolean(location.state?.resolveConnection)
   const { user } = useAuth()
   const { showToast } = useToast()
   const [conversations, setConversations] = useState([])
@@ -39,7 +41,12 @@ export function Chat() {
   const loadConversations = useCallback(async () => {
     try {
       const response = await messagingApi.listConversations()
-      setConversations(response.data.results || response.data || [])
+      const loaded = response.data.results || response.data || []
+      setConversations((previous) => {
+        const byId = new Map(previous.map((item) => [String(item.id), item]))
+        loaded.forEach((item) => byId.set(String(item.id), item))
+        return Array.from(byId.values())
+      })
     } catch (error) {
       showToast(extractApiError(error, 'Could not load conversations.'), 'error')
     }
@@ -50,6 +57,45 @@ export function Chat() {
   }, [loadConversations])
 
   useEffect(() => {
+    if (!resolvingConnection || !conversationId) return undefined
+
+    let mounted = true
+    setLoading(true)
+    setMessages([])
+
+    const resolveConversation = async () => {
+      try {
+        const response = await messagingApi.getConversationByConnection(conversationId)
+        if (!mounted) return
+
+        const conversation = response.data
+        setConversations((previous) => [
+          conversation,
+          ...previous.filter((item) => String(item.id) !== String(conversation.id)),
+        ])
+        navigate(`/chat/${conversation.id}`, { replace: true, state: null })
+      } catch (error) {
+        if (mounted) {
+          showToast(extractApiError(error, 'Could not open this chat.'), 'error')
+          setLoading(false)
+          navigate('/chat', { replace: true, state: null })
+        }
+      }
+    }
+
+    resolveConversation()
+    return () => {
+      mounted = false
+    }
+  }, [conversationId, resolvingConnection, navigate, showToast])
+
+  useEffect(() => {
+    if (resolvingConnection) {
+      setLoading(true)
+      setMessages([])
+      return undefined
+    }
+
     if (!conversationId) {
       setLoading(false)
       setMessages([])
@@ -79,10 +125,10 @@ export function Chat() {
       mounted = false
       clearInterval(refreshInterval)
     }
-  }, [conversationId, showToast])
+  }, [conversationId, showToast, resolvingConnection])
 
   useEffect(() => {
-    if (!conversationId) return undefined
+    if (!conversationId || resolvingConnection) return undefined
 
     const token = tokenStorage.getAccess()
     if (!token) return undefined
@@ -94,8 +140,10 @@ export function Chat() {
       `${backendUrl.origin}/ws/chat/${conversationId}/?token=${encodeURIComponent(token)}`
     )
     socketRef.current = socket
+    console.log('[Chat WS] CREATED', socket.readyState, conversationId)
 
     socket.onopen = () => {
+      console.log('[Chat WS] OPEN', socket.readyState)
       if (document.visibilityState === 'visible') {
         socket.send(JSON.stringify({ type: 'read' }))
       }
@@ -122,6 +170,20 @@ export function Chat() {
               ids.has(item.id) ? { ...item, read_at: data.read_at } : item
             )
           )
+          return
+        }
+
+        if (data.type === 'message_deleted') {
+          setMessages((current) =>
+            current.filter((item) => String(item.id) !== String(data.message_id))
+          )
+          return
+        }
+
+        if (data.type === 'chat_blocked') {
+          cleanupCall()
+          showToast('This chat is no longer available.', 'error')
+          navigate('/connections')
           return
         }
 
@@ -152,14 +214,20 @@ export function Chat() {
     }
 
     socket.onerror = () => {
+      console.log('[Chat WS] ERROR', socket.readyState)
       console.warn('Chat WebSocket connection error.')
     }
 
+    socket.onclose = (event) => {
+      console.log('[Chat WS] CLOSED', event.code, event.reason, socket.readyState)
+    }
+
     return () => {
+      console.log('[Chat WS] CLEANUP', socket.readyState)
       socket.close()
       socketRef.current = null
     }
-  }, [conversationId, showToast, user?.id])
+  }, [conversationId, showToast, user?.id, resolvingConnection])
 
   useEffect(() => {
     const incoming = Boolean(incomingCall)
@@ -509,6 +577,20 @@ export function Chat() {
     setTypingUser('')
   }
 
+  const deleteMessage = async (messageId) => {
+    if (!window.confirm('Delete this message for everyone?')) return
+
+    try {
+      await messagingApi.deleteMessage(messageId)
+      setMessages((current) =>
+        current.filter((item) => String(item.id) !== String(messageId))
+      )
+      showToast('Message deleted for everyone.', 'success')
+    } catch (error) {
+      showToast(extractApiError(error, 'Could not delete message.'), 'error')
+    }
+  }
+
   const sendMessage = async (event) => {
     event.preventDefault()
     const text = content.trim()
@@ -745,7 +827,18 @@ export function Chat() {
                           }`}
                         >
                           <p className="whitespace-pre-wrap break-words text-sm">{message.content}</p>
-                          <div className="mt-1 flex items-center justify-end gap-1">
+                          <div className="mt-1 flex items-center justify-end gap-2">
+                            {mine && (
+                              <button
+                                type="button"
+                                title="Delete for everyone"
+                                aria-label="Delete message for everyone"
+                                onClick={() => deleteMessage(message.id)}
+                                className="rounded p-1 text-pink-100/70 transition hover:bg-white/10 hover:text-white"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                             <span className={`text-[10px] ${mine ? 'text-pink-100/90' : 'text-slate-500'}`}>
                               {message.created_at
                                 ? new Date(message.created_at).toLocaleTimeString([], {

@@ -58,3 +58,34 @@ class Connection(models.Model):
 
     def __str__(self):
         return f"{self.requester.full_name} → {self.receiver.full_name} ({self.status})"
+
+
+class UserBlock(models.Model):
+    blocker = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="blocked_users",
+    )
+    blocked = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="blocked_by_users",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "skillswap_user_blocks"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["blocker", "blocked"],
+                name="unique_user_block_pair",
+            ),
+            models.CheckConstraint(
+                condition=~Q(blocker=F("blocked")),
+                name="user_block_no_self_block",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.blocker_id} blocked {self.blocked_id}"

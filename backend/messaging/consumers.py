@@ -3,8 +3,9 @@ import json
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.utils import timezone
+from django.db.models import Q
 
-from connections.models import Connection
+from connections.models import Connection, UserBlock
 from notifications.services import create_notification
 from .models import Conversation, Message
 
@@ -21,6 +22,12 @@ def get_chat_access(conversation_id, user_id):
 
     connection = conversation.connection
     if connection.status != Connection.Status.ACCEPTED:
+        return None
+
+    if UserBlock.objects.filter(
+        Q(blocker_id=connection.requester_id, blocked_id=connection.receiver_id)
+        | Q(blocker_id=connection.receiver_id, blocked_id=connection.requester_id)
+    ).exists():
         return None
 
     if user_id not in (connection.requester_id, connection.receiver_id):
@@ -47,6 +54,10 @@ def create_chat_message(conversation_id, user, content):
     if (
         connection.status != Connection.Status.ACCEPTED
         or user.id not in (connection.requester_id, connection.receiver_id)
+        or UserBlock.objects.filter(
+            Q(blocker_id=connection.requester_id, blocked_id=connection.receiver_id)
+            | Q(blocker_id=connection.receiver_id, blocked_id=connection.requester_id)
+        ).exists()
     ):
         return None
 
@@ -85,9 +96,23 @@ def create_chat_message(conversation_id, user, content):
 
 @database_sync_to_async
 def mark_chat_messages_read(conversation_id, user):
-    conversation = Conversation.objects.filter(pk=conversation_id).first()
+    conversation = Conversation.objects.select_related("connection").filter(
+        pk=conversation_id
+    ).first()
     if not conversation:
         return None
+
+    connection = conversation.connection
+    if (
+        connection.status != Connection.Status.ACCEPTED
+        or user.id not in (connection.requester_id, connection.receiver_id)
+        or UserBlock.objects.filter(
+            Q(blocker_id=connection.requester_id, blocked_id=connection.receiver_id)
+            | Q(blocker_id=connection.receiver_id, blocked_id=connection.requester_id)
+        ).exists()
+    ):
+        return None
+
     unread = conversation.messages.filter(read_at__isnull=True).exclude(sender=user)
     message_ids = [str(item) for item in unread.values_list("id", flat=True)]
     if not message_ids:
@@ -139,6 +164,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
             )
 
     async def receive(self, text_data=None, bytes_data=None):
+        allowed = await get_chat_access(self.conversation_id, self.user.id)
+        if not allowed:
+            await self.close(code=4403)
+            return
+
         try:
             payload = json.loads(text_data or "{}")
         except (TypeError, ValueError):
@@ -240,6 +270,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "is_typing": event["is_typing"],
         })
 
+    async def chat_message_deleted(self, event):
+        await self.send_json({
+            "type": "message_deleted",
+            "message_id": event["message_id"],
+            "deleted_by": event.get("deleted_by"),
+        })
+
     async def chat_message(self, event):
         await self.send_json({
             "type": "message",
@@ -266,3 +303,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
             "sender_id": event["sender_id"],
         })
 
+
+
+    async def chat_blocked(self, event):
+        await self.send_json({"type": "chat_blocked"})
+        await self.close(code=4403)

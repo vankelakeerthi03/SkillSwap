@@ -159,14 +159,21 @@ export const connectionsApi = {
   accept: (id) => api.post(`/connections/${id}/accept/`),
   reject: (id) => api.post(`/connections/${id}/reject/`),
   cancel: (id) => api.post(`/connections/${id}/cancel/`),
+  remove: (id) => api.delete(`/connections/${id}/`),
+  listBlocked: () => api.get('/connections/blocks/'),
+  block: (userId) => api.post('/connections/blocks/', { blocked_user_id: userId }),
+  unblock: (userId) => api.delete(`/connections/blocks/${userId}/`),
 }
 
 export const messagingApi = {
   listConversations: () => api.get('/messaging/conversations/'),
+  getConversationByConnection: (connectionId) =>
+    api.get(`/messaging/conversations/by-connection/${connectionId}/`),
   getMessages: (conversationId) =>
     api.get(`/messaging/conversations/${conversationId}/messages/`),
   sendMessage: (conversationId, content) =>
     api.post(`/messaging/conversations/${conversationId}/messages/`, { content }),
+  deleteMessage: (messageId) => api.delete(`/messaging/messages/${messageId}/`),
 }
 
 export const bookingsApi = {

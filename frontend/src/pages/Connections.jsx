@@ -12,6 +12,7 @@ export function Connections() {
   const [accepted, setAccepted] = useState([])
   const [incoming, setIncoming] = useState([])
   const [outgoing, setOutgoing] = useState([])
+  const [blocked, setBlocked] = useState([])
   const [profiles, setProfiles] = useState([])
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState(null)
@@ -19,15 +20,17 @@ export function Connections() {
   const loadAll = useCallback(async () => {
     setLoading(true)
     try {
-      const [accRes, incRes, outRes, profileRes] = await Promise.all([
+      const [accRes, incRes, outRes, profileRes, blockedRes] = await Promise.all([
         connectionsApi.listAccepted(),
         connectionsApi.listIncoming(),
         connectionsApi.listOutgoing(),
         profilesApi.directory(),
+        connectionsApi.listBlocked(),
       ])
       setAccepted(accRes.data.results || accRes.data || [])
       setIncoming(incRes.data.results || incRes.data || [])
       setOutgoing(outRes.data.results || outRes.data || [])
+      setBlocked(blockedRes.data.results || blockedRes.data || [])
       setProfiles(profileRes.data.results || profileRes.data || [])
     } catch (err) {
       showToast(extractApiError(err, 'Could not load connections.'), 'error')
@@ -68,21 +71,55 @@ export function Connections() {
     }
   }
 
-  const openChat = async (connectionId) => {
+  const removeConnection = async (connectionId) => {
+    if (!window.confirm(
+      'Remove this connection? Its conversation and all messages will also be permanently deleted.'
+    )) return
+
+    setBusyId(connectionId)
     try {
-      const response = await messagingApi.listConversations()
-      const conversations = response.data.results || response.data || []
-      const conversation = conversations.find(
-        (item) => String(item.connection_id) === String(connectionId)
-      )
-      if (!conversation) {
-        showToast('Chat is not available for this connection yet.', 'error')
-        return
-      }
-      navigate(`/chat/${conversation.id}`)
+      await connectionsApi.remove(connectionId)
+      showToast('Connection removed.', 'success')
+      await loadAll()
     } catch (err) {
-      showToast(extractApiError(err, 'Could not open chat.'), 'error')
+      showToast(extractApiError(err, 'Could not remove connection.'), 'error')
+    } finally {
+      setBusyId(null)
     }
+  }
+
+  const blockUser = async (userId) => {
+    if (!window.confirm('Block this member? They will not be able to send you connection requests or chat.')) return
+
+    setBusyId(userId)
+    try {
+      await connectionsApi.block(userId)
+      showToast('Member blocked.', 'success')
+      await loadAll()
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not block member.'), 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const unblockUser = async (userId) => {
+    setBusyId(userId)
+    try {
+      await connectionsApi.unblock(userId)
+      showToast('Member unblocked.', 'success')
+      await loadAll()
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not unblock member.'), 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const openChat = (connectionId) => {
+    navigate(`/chat/${connectionId}`, {
+      state: { resolveConnection: true },
+    })
   }
 
   const currentList =
@@ -112,6 +149,7 @@ export function Connections() {
           { id: 'accepted', label: `Connected (${accepted.length})`, icon: UserCheck },
           { id: 'incoming', label: `Incoming (${incoming.length})`, icon: Users },
           { id: 'outgoing', label: `Sent (${outgoing.length})`, icon: Clock },
+          { id: 'blocked', label: `Blocked (${blocked.length})`, icon: X },
         ].map((item) => {
           const Icon = item.icon
           const active = tab === item.id
@@ -140,7 +178,7 @@ export function Connections() {
             <div key={i} className="skeleton h-24 rounded-2xl" />
           ))}
         </div>
-      ) : (tab === 'directory' ? profiles.length === 0 : currentList.length === 0) ? (
+      ) : (tab === 'directory' ? profiles.length === 0 : tab === 'blocked' ? blocked.length === 0 : currentList.length === 0) ? (
         <div className="glass-panel rounded-3xl p-12 text-center">
           <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-500/20 text-violet-300">
             <Users className="h-7 w-7" />
@@ -152,7 +190,9 @@ export function Connections() {
               ? 'No connections yet'
               : tab === 'incoming'
               ? 'No incoming requests'
-              : 'No pending sent requests'}
+              : tab === 'outgoing'
+              ? 'No pending sent requests'
+              : 'No blocked members'}
           </h2>
           <p className="mx-auto mt-2 max-w-md text-sm text-slate-400">
             Explore mentors and peers who share your learning goals to start building your SkillSwap circle.
@@ -163,7 +203,31 @@ export function Connections() {
         </div>
       ) : (
         <div className="space-y-3">
-          {tab === 'directory' ? profiles.map((profile) => {
+          {tab === 'blocked' ? blocked.map((item) => {
+            const peer = item.user
+            const isBusy = busyId === peer?.id
+            return (
+              <motion.article
+                key={peer?.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="glass-card flex flex-col justify-between gap-4 rounded-2xl p-5 sm:flex-row sm:items-center"
+              >
+                <div>
+                  <p className="font-semibold text-white">{peer?.full_name || 'SkillSwap Member'}</p>
+                  <p className="text-xs text-slate-400">{peer?.headline || 'Blocked member'}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => unblockUser(peer.id)}
+                  className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-200 disabled:opacity-50"
+                >
+                  Unblock
+                </button>
+              </motion.article>
+            )
+          }) : tab === 'directory' ? profiles.map((profile) => {
             const connection = profile.connection_status
             const status = connection?.status?.toUpperCase()
             const direction = connection?.direction?.toUpperCase()
@@ -213,6 +277,14 @@ export function Connections() {
                   <Link to={`/profiles/${profile.id}`} className="btn-secondary py-2 text-xs">
                     View Profile
                   </Link>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => blockUser(profile.user_id)}
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200 disabled:opacity-50"
+                  >
+                    Block
+                  </button>
 
                   {status === 'ACCEPTED' ? (
                     <>
@@ -311,12 +383,32 @@ export function Connections() {
                     View Profile
                   </Link>
                   {tab === 'accepted' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openChat(conn.id)}
+                        className="btn-primary py-2 text-xs"
+                      >
+                        Chat
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => removeConnection(conn.id)}
+                        className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </>
+                  )}
+                  {tab !== 'blocked' && (
                     <button
                       type="button"
-                      onClick={() => openChat(conn.id)}
-                      className="btn-primary py-2 text-xs"
+                      disabled={isBusy}
+                      onClick={() => blockUser(peer?.id)}
+                      className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200 disabled:opacity-50"
                     >
-                      Chat
+                      Block
                     </button>
                   )}
                   {tab === 'incoming' && (

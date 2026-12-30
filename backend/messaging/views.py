@@ -7,8 +7,15 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from connections.models import Connection
+from connections.models import Connection, UserBlock
 from .models import Conversation, Message
+
+
+def users_are_blocked(user_a_id, user_b_id):
+    return UserBlock.objects.filter(
+        Q(blocker_id=user_a_id, blocked_id=user_b_id)
+        | Q(blocker_id=user_b_id, blocked_id=user_a_id)
+    ).exists()
 
 
 def get_peer(connection, user):
@@ -40,6 +47,18 @@ class ConversationListView(APIView):
         ).select_related(
             "requester", "receiver",
             "requester__profile", "receiver__profile",
+        )
+
+        blocked_peer_ids = set(UserBlock.objects.filter(
+            blocker=request.user
+        ).values_list("blocked_id", flat=True))
+        blocked_peer_ids.update(UserBlock.objects.filter(
+            blocked=request.user
+        ).values_list("blocker_id", flat=True))
+
+        connections = connections.exclude(
+            Q(requester=request.user, receiver_id__in=blocked_peer_ids)
+            | Q(receiver=request.user, requester_id__in=blocked_peer_ids)
         )
 
         results = []
@@ -79,6 +98,51 @@ class ConversationListView(APIView):
         return Response(results)
 
 
+class ConversationByConnectionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, connection_id):
+        connection = get_object_or_404(
+            Connection.objects.select_related(
+                "requester", "receiver",
+                "requester__profile", "receiver__profile",
+            ).filter(
+                status=Connection.Status.ACCEPTED,
+            ).filter(
+                Q(requester=request.user) | Q(receiver=request.user)
+            ),
+            pk=connection_id,
+        )
+
+        if users_are_blocked(connection.requester_id, connection.receiver_id):
+            return Response(
+                {"detail": "This conversation is currently unavailable."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        conversation, _ = Conversation.objects.get_or_create(
+            connection=connection
+        )
+        peer = get_peer(connection, request.user)
+
+        picture_url = None
+        if peer.profile_picture:
+            picture_url = request.build_absolute_uri(peer.profile_picture.url)
+
+        return Response({
+            "id": str(conversation.id),
+            "connection_id": str(connection.id),
+            "peer": {
+                "id": str(peer.id),
+                "full_name": peer.full_name,
+                "profile_picture_url": picture_url,
+            },
+            "last_message": None,
+            "unread_count": 0,
+            "updated_at": conversation.updated_at.isoformat(),
+        })
+
+
 class ConversationMessagesView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -94,6 +158,9 @@ class ConversationMessagesView(APIView):
             or request.user.id not in (
                 connection.requester_id,
                 connection.receiver_id,
+            )
+            or users_are_blocked(
+                connection.requester_id, connection.receiver_id
             )
         ):
             return None
@@ -166,3 +233,56 @@ class ConversationMessagesView(APIView):
             message_data(message),
             status=status.HTTP_201_CREATED,
         )
+
+
+class DeleteMessageView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, message_id):
+        message = Message.objects.select_related(
+            "conversation", "conversation__connection"
+        ).filter(pk=message_id).first()
+
+        if not message:
+            return Response(
+                {"detail": "Message not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        connection = message.conversation.connection
+        if request.user.id not in (
+            connection.requester_id, connection.receiver_id
+        ):
+            return Response(
+                {"detail": "You do not have access to this message."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if message.sender_id != request.user.id:
+            return Response(
+                {"detail": "Only the sender can delete this message."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if users_are_blocked(connection.requester_id, connection.receiver_id):
+            return Response(
+                {"detail": "This conversation is currently unavailable."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        conversation_id = message.conversation_id
+        deleted_id = str(message.id)
+        message.delete()
+
+        channel_layer = get_channel_layer()
+        if channel_layer:
+            async_to_sync(channel_layer.group_send)(
+                f"chat_{conversation_id.hex}",
+                {
+                    "type": "chat.message_deleted",
+                    "message_id": deleted_id,
+                    "deleted_by": str(request.user.id),
+                },
+            )
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
