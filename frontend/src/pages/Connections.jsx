@@ -1,12 +1,14 @@
 import { motion } from 'framer-motion'
-import { BadgeCheck, Check, Clock, UserCheck, Users, UserPlus, X } from 'lucide-react'
+import { BadgeCheck, Check, Clock, UserCheck, Users, UserPlus, X, Phone, Video } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useToast } from '../context/ToastContext'
 import { connectionsApi, extractApiError, messagingApi, profilesApi } from '../services/api'
+import { useCalls } from '../context/CallContext'
 
 export function Connections() {
   const { showToast } = useToast()
+  const { startCall, socketReady } = useCalls()
   const navigate = useNavigate()
   const [tab, setTab] = useState('accepted')
   const [accepted, setAccepted] = useState([])
@@ -390,6 +392,12 @@ export function Connections() {
                         className="btn-primary py-2 text-xs"
                       >
                         Chat
+                      </button>
+                      <button type="button" disabled={!socketReady} onClick={() => startCall(peer?.id, 'audio', peer?.full_name)} title="Start voice call">
+                        <Phone className="mr-1 inline h-3.5 w-3.5" />Voice
+                      </button>
+                      <button type="button" disabled={!socketReady} onClick={() => startCall(peer?.id, 'video', peer?.full_name)} title="Start video call">
+                        <Video className="mr-1 inline h-3.5 w-3.5" />Video
                       </button>
                       <button
                         type="button"

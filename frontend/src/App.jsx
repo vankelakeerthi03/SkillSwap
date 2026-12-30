@@ -2,6 +2,8 @@ import { MotionConfig } from 'framer-motion'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { ScrollToTop } from './components/ScrollToTop'
 import { AuthProvider } from './context/AuthContext'
+import { CallProvider } from './context/CallContext'
+import { GlobalCallOverlay } from './components/GlobalCallOverlay'
 import { ToastProvider } from './context/ToastContext'
 import { AppLayout } from './layouts/AppLayout'
 import { DiscoveryLayout } from './layouts/DiscoveryLayout'
@@ -38,7 +40,9 @@ export default function App() {
         <ScrollToTop />
         <ToastProvider>
           <AuthProvider>
-            <Routes>
+            <CallProvider>
+              <GlobalCallOverlay />
+              <Routes>
               {/* Public layout */}
               <Route element={<MainLayout />}>
                 <Route path="/" element={<LandingPage />} />
@@ -81,7 +85,8 @@ export default function App() {
                   </ProtectedRoute>
                 }
               >
-                <Route path="/dashboard" element={<DashboardPage />} />\n                <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
+                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
                 <Route path="/profile" element={<ProfileDashboard />} />
                 <Route path="/profile/edit" element={<EditProfile />} />
                 <Route path="/my-skills" element={<MySkills />} />
@@ -93,7 +98,8 @@ export default function App() {
               </Route>
 
               <Route path="*" element={<NotFoundPage />} />
-            </Routes>
+              </Routes>
+            </CallProvider>
           </AuthProvider>
         </ToastProvider>
       </BrowserRouter>

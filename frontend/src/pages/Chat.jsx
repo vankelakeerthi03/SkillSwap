@@ -36,21 +36,35 @@ export function Chat() {
   const callTypeRef = useRef('audio')
   const callSignalHandlerRef = useRef(null)
   const socketRef = useRef(null)
+  const currentUserIdRef = useRef(user?.id)
+  currentUserIdRef.current = user?.id
   const bottomRef = useRef(null)
 
   const loadConversations = useCallback(async () => {
+    const requestUserId = user?.id
     try {
       const response = await messagingApi.listConversations()
+      if (currentUserIdRef.current !== requestUserId) return
+
       const loaded = response.data.results || response.data || []
-      setConversations((previous) => {
-        const byId = new Map(previous.map((item) => [String(item.id), item]))
-        loaded.forEach((item) => byId.set(String(item.id), item))
-        return Array.from(byId.values())
-      })
+      setConversations(loaded)
     } catch (error) {
-      showToast(extractApiError(error, 'Could not load conversations.'), 'error')
+      if (currentUserIdRef.current === requestUserId) {
+        showToast(extractApiError(error, 'Could not load conversations.'), 'error')
+      }
     }
-  }, [showToast])
+  }, [showToast, user?.id])
+
+  useEffect(() => {
+    setConversations([])
+    setMessages([])
+    setContent('')
+    setTypingUser('')
+    setLoading(true)
+    setSending(false)
+    typingActiveRef.current = false
+    clearTimeout(typingTimeoutRef.current)
+  }, [user?.id])
 
   useEffect(() => {
     loadConversations()
@@ -87,7 +101,7 @@ export function Chat() {
     return () => {
       mounted = false
     }
-  }, [conversationId, resolvingConnection, navigate, showToast])
+  }, [conversationId, resolvingConnection, navigate, showToast, user?.id])
 
   useEffect(() => {
     if (resolvingConnection) {
@@ -125,7 +139,7 @@ export function Chat() {
       mounted = false
       clearInterval(refreshInterval)
     }
-  }, [conversationId, showToast, resolvingConnection])
+  }, [conversationId, showToast, resolvingConnection, user?.id])
 
   useEffect(() => {
     if (!conversationId || resolvingConnection) return undefined
